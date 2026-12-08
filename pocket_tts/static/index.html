@@ -1,0 +1,1287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lavithe Labs TTS</title>
+    <script src="tailwind.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background:
+                radial-gradient(circle at 15% 15%, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 35%),
+                radial-gradient(circle at top, #dbeafe 0%, #bfdbfe 45%, #93c5fd 100%);
+            background-attachment: fixed;
+        }
+        .bg-decor {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+        .content-layer {
+            position: relative;
+            z-index: 1;
+        }
+        #water {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+        /* let the water show through the cards a little */
+        .content-layer .bg-white { background-color: rgba(255,255,255,0.84); }
+        .spinner {
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .tab-btn.active {
+            background: #2563eb;
+            color: #fff;
+        }
+        .tab-panel { display: none; }
+        .tab-panel.active { display: block; }
+        .dropzone.dragover {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+        ::selection { background: #bfdbfe; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+        /* dark glass theme over the neon background */
+        html.neon body { background: #05071a; color: #e2e8f0; }
+        html.neon .content-layer .bg-white {
+            background-color: rgba(12,16,40,0.62);
+            border-color: rgba(125,160,255,0.22);
+            backdrop-filter: blur(9px);
+            box-shadow: 0 10px 40px rgba(0,0,0,0.35);
+        }
+        html.neon .text-slate-900, html.neon .text-slate-800, html.neon .text-slate-700 { color: #eef2ff; }
+        html.neon .text-slate-600, html.neon .text-slate-500 { color: #b8c2e0; }
+        html.neon .text-slate-400 { color: #8f9bc2; }
+        html.neon textarea, html.neon select, html.neon input[type="text"] {
+            background: rgba(5,8,26,0.7);
+            border-color: rgba(125,160,255,0.25);
+            color: #eef2ff;
+        }
+        html.neon option, html.neon optgroup { background: #0b1030; color: #eef2ff; }
+        html.neon .bg-slate-100 { background: rgba(5,8,26,0.6); }
+        html.neon .bg-blue-50 { background: rgba(59,130,246,0.18); color: #7dd3fc; }
+        html.neon .border-slate-100, html.neon .border-slate-200 { border-color: rgba(125,160,255,0.25); }
+        html.neon .tab-btn.active { background: linear-gradient(90deg,#2563eb,#9333ea); color: #fff; }
+        html.neon .dropzone.dragover { background: rgba(59,130,246,0.15); }
+        html.neon h1 { text-shadow: 0 0 24px rgba(96,165,250,0.75); }
+        html.neon .text-blue-600 { color: #7dd3fc; }
+        html.neon #generate-btn:not(:disabled) {
+            background-image: linear-gradient(90deg,#2563eb,#7c3aed,#db2777);
+            box-shadow: 0 0 28px rgba(124,58,237,0.55);
+        }
+        html.neon body {
+            background: radial-gradient(ellipse 90% 60% at 50% 0%, #17204a 0%, #0a0e24 55%, #05060f 100%);
+            background-attachment: fixed;
+        }
+        #orb-stage { position: relative; height: 300px; }
+        #orb { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
+        #orb-logo {
+            position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+        #orb-logo > div { margin: 0; }
+        body {
+            background: linear-gradient(#12356f 0%, #4d7ab8 40%, #f9a058 65%, #ffc461 73%, #08213a 100%);
+            background-attachment: fixed;
+        }
+        #sunset, #dolphins { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+        .content-layer .bg-white {
+            background-color: rgba(255,250,246,0.78);
+            backdrop-filter: blur(12px);
+            border-color: rgba(255,255,255,0.65);
+            box-shadow: 0 12px 36px rgba(40,15,60,0.28);
+        }
+        header h1, header p { color: #fff !important; text-shadow: 0 2px 14px rgba(20,10,50,0.75); }
+        footer { color: rgba(255,255,255,0.8) !important; }
+        .tab-btn.active { background: linear-gradient(90deg,#f59e0b,#ea580c); color: #fff; }
+        #generate-btn:not(:disabled) {
+            background-image: linear-gradient(90deg,#f59e0b,#ea6a1c,#1d5fae);
+            box-shadow: 0 8px 24px rgba(120,30,80,0.4);
+        }
+</style>
+</head>
+<body class="min-h-screen text-slate-800">
+    <canvas id="sunset"></canvas>
+    <script>
+    // A calm sunset sky over the sea: drifting clouds, shimmering reflection.
+    (() => {
+        const cv = document.getElementById('sunset');
+        const gl = cv.getContext('webgl2', { antialias: false });
+        if (!gl) return;   // the page keeps its plain sunset gradient
+
+        const VS = `#version 300 es
+        void main() {
+            vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+            gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+        }`;
+        const FS = `#version 300 es
+        precision highp float;
+        uniform vec2 uRes, uMouse;
+        uniform float uT, uLevel;
+        out vec4 color;
+
+        float hash(vec2 p) {
+            vec3 q = fract(vec3(p.xyx) * 0.1031);
+            q += dot(q, q.yzx + 33.33);
+            return fract((q.x + q.y) * q.z);
+        }
+        float noise(vec2 p) {
+            vec2 i = floor(p), f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+                       mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+        }
+        float fbm(vec2 p) {
+            float v = 0.0, a = 0.5;
+            for (int i = 0; i < 6; i++) { v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
+            return v;
+        }
+
+        const float HOR = 0.27;                       // horizon height (0 = bottom)
+
+        // height of the sea surface
+        float waves(vec2 w) {
+            float v = 0.0, a = 0.22;
+            vec2 q = w * 0.55;
+            for (int i = 0; i < 4; i++) {
+                float n = noise(q + vec2(uT * (0.35 + 0.1 * float(i)), uT * (0.55 - 0.3 * float(i))));
+                v += a * (1.0 - abs(2.0 * n - 1.0));
+                q = mat2(1.7, 1.1, -1.1, 1.7) * q;
+                a *= 0.52;
+            }
+            return v;
+        }
+
+        // sky colour for a point: x in screen-height units, h = height above the horizon
+        vec3 sky(vec2 p, float h, vec2 sun, float soft) {
+            vec3 c = mix(vec3(1.00, 0.77, 0.38), vec3(0.99, 0.62, 0.32), smoothstep(0.00, 0.14, h));
+            c = mix(c, vec3(0.72, 0.60, 0.55), smoothstep(0.10, 0.30, h));
+            c = mix(c, vec3(0.30, 0.48, 0.72), smoothstep(0.26, 0.50, h));
+            c = mix(c, vec3(0.07, 0.21, 0.46), smoothstep(0.44, 0.75, h));
+
+            vec2 sd = p - sun;
+            float shimmer = sin(p.y * 330.0 + uT * 1.7) * 0.0016 * smoothstep(0.06, 0.0, h);   // heat haze
+            float d = length(vec2(sd.x + shimmer, sd.y * 1.08));
+            const float R = 0.046;
+            c += vec3(1.00, 0.46, 0.12) * exp(-d * 3.0) * (0.42 + uLevel * 0.8);
+            c += vec3(1.00, 0.70, 0.30) * exp(-max(d - R, 0.0) * 15.0) * 0.42;
+            c += vec3(1.00, 0.90, 0.62) * exp(-max(d - R, 0.0) * 70.0) * 0.55;
+            float ang = atan(sd.y, sd.x);
+            float rays = noise(vec2(ang * 9.0, uT * 0.10)) * noise(vec2(ang * 23.0, 4.0 - uT * 0.07));
+            c += vec3(1.00, 0.70, 0.36) * rays * exp(-d * 3.6) * smoothstep(R, R * 2.5, d) * 0.60;
+            float disc = smoothstep(R + 0.003 + soft, R - 0.003 - soft, d);
+            vec3 face = mix(vec3(1.0, 0.99, 0.91), vec3(1.0, 0.93, 0.58), smoothstep(R * 0.45, R, d));
+            face = mix(face * vec3(1.0, 0.88, 0.68), face, smoothstep(-R, R * 0.4, sd.y));
+            c = mix(c, face * 1.22, disc);
+
+// two layers of drifting clouds, lit from below by the sun
+            for (int i = 0; i < 2; i++) {
+                float fi = float(i);
+                vec2 q = vec2(p.x * (1.5 + fi) / (1.0 + h * 1.2) + uT * (0.008 + fi * 0.006),
+                              h * (7.0 + fi * 5.0) / (0.55 + h * 1.4) + fi * 4.0);
+                float n = fbm(q + vec2(fbm(q * 1.7) * 0.9, 0.0));
+                float cover = smoothstep(0.50 - fi * 0.02, 0.78, n)
+                            * smoothstep(0.015, 0.10, h) * (1.0 - smoothstep(0.55, 0.80, h));
+                float under = clamp((n - fbm(q + vec2(0.0, 0.35))) * 3.0 + 0.45, 0.0, 1.0);
+                vec3 dark = mix(vec3(0.46, 0.30, 0.30), vec3(0.22, 0.31, 0.50), smoothstep(0.1, 0.5, h));
+                vec3 lit = mix(vec3(1.0, 0.76, 0.40), vec3(0.99, 0.78, 0.58), smoothstep(0.05, 0.40, h));
+                lit += vec3(0.3, 0.2, 0.1) * exp(-d * 3.0);
+                c = mix(c, mix(dark, lit, under), cover * 0.88 * (1.0 - disc * 0.85));
+            }
+            float streak = smoothstep(0.48, 0.74, fbm(vec2(p.x * 6.0 + uT * 0.012, p.y * 90.0)));
+            streak *= exp(-abs(p.y - sun.y + 0.014) * 55.0) * exp(-abs(sd.x) * 9.0);
+            c = mix(c, mix(vec3(0.55, 0.27, 0.22), vec3(0.96, 0.52, 0.22), disc), clamp(streak * 1.2, 0.0, 0.8));
+            return c;
+        }
+
+        void main() {
+            float aspect = uRes.x / uRes.y;
+            vec2 uv = gl_FragCoord.xy / uRes;
+            vec2 p = vec2(uv.x * aspect, uv.y);
+            vec2 look = (uMouse - 0.5) * vec2(0.035, 0.015);   // gentle depth when the mouse moves
+            vec2 sun = vec2(0.855 * aspect, HOR + 0.062) - look * 0.6;
+            vec3 col;
+
+            if (uv.y >= HOR) {
+                col = sky(p + look, uv.y - HOR, sun + look, 0.002);
+                float birds = 0.0;
+                for (int i = 0; i < 5; i++) {
+                    float fi = float(i);
+                    vec2 b = vec2(mod(0.05 + uT * 0.012 + fi * 0.045 + sin(fi * 7.0) * 0.02, aspect + 0.2) - 0.1,
+                                  0.78 + sin(fi * 3.1) * 0.035);
+                    vec2 q = p - b;
+                    float flap = 0.45 + 0.35 * sin(uT * 5.0 + fi * 2.0);
+                    float w = abs(q.y - abs(q.x) * flap + q.x * q.x * 30.0);
+                    birds = max(birds, smoothstep(0.0022, 0.0006, w) * step(abs(q.x), 0.016));
+                }
+                col = mix(col, vec3(0.10, 0.07, 0.20), birds * 0.0);
+            } else {
+                float depth = HOR - uv.y;                        // 0 at the horizon
+                float z = 0.16 / (depth + 0.006);
+                vec2 w = vec2((p.x - aspect * 0.5) * z * 3.2, z * 5.0);
+                float calm = smoothstep(0.0, 0.09, depth);       // far waves blend together
+                vec2 e = vec2(0.12, 0.0);
+                float h0 = waves(w);
+                vec2 slope = vec2(waves(w + e.xy) - h0, waves(w + e.yx) - h0) / e.x;
+                slope *= 0.25 + 0.75 * calm;
+
+                // mirror the sky in every little wave
+                vec2 q = vec2(p.x + slope.x * (0.012 + depth * 0.16), HOR + depth * 1.05 + slope.y * (0.012 + depth * 0.20));
+                q.y = max(q.y, HOR + 0.002);
+                vec3 mirror = sky(q + look, q.y - HOR, sun + look, 0.012);
+                float fres = clamp(0.92 - depth * 1.9 + slope.y * 0.55, 0.12, 0.95);
+                vec3 deepw = mix(vec3(0.15, 0.13, 0.16), vec3(0.015, 0.080, 0.160), smoothstep(0.0, 0.27, depth));
+                col = mix(deepw, mirror * vec3(0.84, 0.83, 0.84), fres);
+
+                col = mix(col, vec3(0.025, 0.14, 0.27), smoothstep(0.03, 0.22, depth) * 0.45);
+
+                // the golden road of sun glitter
+                float path = exp(-pow((p.x - sun.x) / (0.025 + depth * 0.50), 2.0));
+                float spark = noise(w * vec2(7.0, 11.0) + vec2(uT * 1.6, -uT * 2.1));
+                float facing = clamp(0.55 + slope.y * 0.9, 0.0, 1.0);
+                col += vec3(1.0, 0.70, 0.32) * path * (pow(facing, 3.0) * 0.40 + pow(spark, 7.0) * facing * 3.2) * (1.0 + uLevel * 1.5);
+                col += vec3(0.30, 0.17, 0.12) * smoothstep(0.014, 0.0, depth);
+            }
+
+            col *= 1.0 - 0.18 * pow(length(uv - 0.5) * 1.3, 3.0);
+            col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
+            color = vec4(col, 1.0);
+        }`;
+
+        const prog = gl.createProgram();
+        for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
+            const s = gl.createShader(type);
+            gl.shaderSource(s, src);
+            gl.compileShader(s);
+            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+            gl.attachShader(prog, s);
+        }
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+        gl.useProgram(prog);
+        const U = {};
+        for (const n of ['uRes', 'uMouse', 'uT', 'uLevel']) U[n] = gl.getUniformLocation(prog, n);
+
+        function resize() {
+            cv.width = innerWidth;
+            cv.height = innerHeight;
+            gl.viewport(0, 0, cv.width, cv.height);
+        }
+        const mouse = { x: 0.5, y: 0.5, tx: 0.5, ty: 0.5 };
+        addEventListener('pointermove', (e) => {
+            mouse.tx = e.clientX / innerWidth;
+            mouse.ty = 1 - e.clientY / innerHeight;
+        });
+        addEventListener('resize', resize);
+
+        const freq = new Uint8Array(128);
+        let level = 0;
+        function draw(now) {
+            const an = window.fxAnalyser;
+            if (an) an.getByteFrequencyData(freq); else freq.fill(0);
+            level += (freq.reduce((s, v) => s + v, 0) / (freq.length * 255) - level) * 0.2;
+            mouse.x += (mouse.tx - mouse.x) * 0.05;
+            mouse.y += (mouse.ty - mouse.y) * 0.05;
+            gl.uniform2f(U.uRes, cv.width, cv.height);
+            gl.uniform2f(U.uMouse, mouse.x, mouse.y);
+            gl.uniform1f(U.uT, now / 1000 + 40);
+            gl.uniform1f(U.uLevel, level);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+
+        let last = 0;
+        function loop(now) {
+            requestAnimationFrame(loop);
+            if (now - last < 40 || document.hidden) return;   // slow scene, 25 fps is plenty
+            last = now;
+            draw(now);
+        }
+
+        resize();
+        /*test*/
+        draw(0);
+        requestAnimationFrame(loop);
+    })();
+    </script>
+    <canvas id="dolphins"></canvas>
+    <script>
+    // Dolphins leaping out of the sea, with splashes, rings and reflections.
+    (() => {
+        const cv = document.getElementById('dolphins');
+        const ctx = cv.getContext('2d');
+
+        // body outline: head at +1, tail at -1, back is negative y
+        const START = [1.00, 0.040];
+        const CURVES = [
+            [.93,.000, .86,-.005, .81,-.045], [.75,-.145, .60,-.195, .40,-.200], [.28,-.215, .18,-.220, .08,-.215],
+            [.02,-.340, -.08,-.440, -.23,-.455], [-.13,-.385, -.12,-.270, -.17,-.185], [-.40,-.150, -.65,-.070, -.84,-.040],
+            [-.91,-.095, -.99,-.200, -1.14,-.230], [-1.07,-.130, -1.03,-.055, -1.00,.000], [-1.03,.055, -1.07,.125, -1.14,.215],
+            [-.99,.180, -.91,.090, -.84,.042], [-.60,.085, -.30,.165, .05,.185], [.12,.195, .18,.190, .25,.180],
+            [.19,.300, .10,.410, -.06,.450], [.22,.415, .35,.285, .43,.165], [.60,.145, .74,.100, .83,.072], [.89,.074, .96,.072, 1.00,.040],
+        ];
+        function sample(start, curves) {
+            const out = [];
+            let [x0, y0] = start;
+            for (const [x1, y1, x2, y2, x3, y3] of curves) {
+                for (let i = 0; i < 9; i++) {
+                    const t = i / 9, m = 1 - t;
+                    out.push([m*m*m*x0 + 3*m*m*t*x1 + 3*m*t*t*x2 + t*t*t*x3,
+                              m*m*m*y0 + 3*m*m*t*y1 + 3*m*t*t*y2 + t*t*t*y3]);
+                }
+                x0 = x3; y0 = y3;
+            }
+            return out;
+        }
+        const BODY = sample(START, CURVES);
+        const BELLY = sample([.83,.070], [[.60,.060, .35,.050, .05,.085], [-.25,.110, -.55,.070, -.80,.038],
+                                          [-.55,.090, -.28,.165, .05,.183], [.35,.190, .60,.145, .83,.070]]);
+        const BACK = BODY.slice(9, 9 * 6);
+
+        let W, H;
+        function resize() {
+            const dpr = Math.min(devicePixelRatio || 1, 1.5);
+            W = innerWidth;
+            H = innerHeight;
+            cv.width = W * dpr;
+            cv.height = H * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        let jumps = [], drops = [], rings = [], next = 0.3;
+
+        function jump(x, near, delay = 0, dir = Math.random() < 0.5 ? -1 : 1) {
+            const wy = H * (0.775 + near * 0.17);                 // nearer dolphins are lower and bigger
+            const L = H * (0.040 + near * 0.062);
+            jumps.push({ wy, L, dir, x0: x - dir * L * 2.3, span: L * 4.6,
+                         high: L * (2.3 + Math.random() * 1.2), s: -0.25 - delay, speed: 0.62 + Math.random() * 0.12,
+                         out: false, back: false });
+        }
+
+        // a pod: sometimes two or three together
+        function pod() {
+            const left = Math.random() < 0.5;
+            const x = left ? W * (0.05 + Math.random() * 0.14) : W * (0.70 + Math.random() * 0.24);
+            const near = 0.25 + Math.random() * 0.7, dir = left ? 1 : -1;
+            const n = Math.random() < 0.45 ? 1 : (Math.random() < 0.6 ? 2 : 3);
+            for (let i = 0; i < n; i++) jump(x - dir * i * H * 0.07, near - i * 0.09, i * 0.22, dir);
+        }
+
+        function splash(x, y, L, power) {
+            for (let i = 0; i < 38; i++) {
+                const side = Math.random() - 0.5;
+                drops.push({ x: x + side * L * 0.8, y, floor: y + Math.random() * L * 0.15,
+                             vx: side * L * 3.2, vy: -(0.6 + Math.random() * 3.4) * L * power,
+                             r: 0.7 + Math.random() * L * 0.035, life: 1 });
+            }
+            rings.push({ x, y, r: L * 0.4, grow: L * 2.2, life: 1 });
+            rings.push({ x, y, r: L * 0.1, grow: L * 1.3, life: 1 });
+        }
+
+        function trace(d, points, flip) {
+            ctx.beginPath();
+            points.forEach(([bx, by], i) => {
+                const vx0 = d.dir * d.span, vy0 = -d.high * 4 * (1 - 2 * d.s);
+                const s = d.s + bx * d.L / Math.hypot(vx0, vy0);      // bend the body along the arc
+                const x = d.x0 + vx0 * s, y = d.wy - d.high * 4 * s * (1 - s);
+                const vy = -d.high * 4 * (1 - 2 * s), len = Math.hypot(vx0, vy);
+                const px = x - d.dir * vy / len * by * d.L;
+                let py = y + d.dir * vx0 / len * by * d.L;
+                if (flip) py = d.wy + (d.wy - py) * 0.7;
+                if (i) ctx.lineTo(px + (flip ? Math.sin(py * 0.45) * 2.5 : 0), py); else ctx.moveTo(px, py);
+            });
+        }
+
+        function dolphin(d, t) {
+            // reflection in the water
+            ctx.save();
+            ctx.beginPath(); ctx.rect(0, d.wy, W, H - d.wy); ctx.clip();
+            ctx.globalAlpha = 0.24;
+            ctx.fillStyle = '#1a1033';
+            trace(d, BODY, true); ctx.fill();
+            ctx.restore();
+
+            ctx.save();
+            ctx.beginPath(); ctx.rect(0, 0, W, d.wy); ctx.clip();
+            const top = d.wy - d.high;
+            const skin = ctx.createLinearGradient(0, top - d.L * 0.5, 0, top + d.L * 1.8);
+            skin.addColorStop(0, '#5a5475');
+            skin.addColorStop(0.3, '#2e2b4b');
+            skin.addColorStop(1, '#120f26');
+            ctx.fillStyle = skin;
+            trace(d, BODY); ctx.closePath(); ctx.fill();
+
+            ctx.fillStyle = 'rgba(220,184,150,0.38)';              // pale belly catching the evening light
+            trace(d, BELLY); ctx.closePath(); ctx.fill();
+
+            ctx.lineCap = ctx.lineJoin = 'round';
+            ctx.strokeStyle = 'rgba(255,176,104,0.95)';            // sunset rim light on the back
+            ctx.lineWidth = Math.max(1, d.L * 0.028);
+            trace(d, BACK); ctx.stroke();
+            ctx.strokeStyle = 'rgba(255,196,140,0.35)';
+            ctx.lineWidth = Math.max(2, d.L * 0.085);
+            trace(d, BACK); ctx.stroke();
+
+            ctx.fillStyle = '#05030d';
+            trace(d, [[.70,-.015], [.69,.012], [.662,-.012], [.687,-.035]]); ctx.fill();
+            ctx.restore();
+        }
+
+        // one flock of white birds flying together
+        const flock = Array.from({ length: 15 }, (_, i) => {
+            const a = i * 2.4, rad = Math.sqrt(i) * 0.024;           // a close, uneven bunch
+            return {
+                dx: Math.cos(a) * rad * 1.5 + (Math.random() - 0.5) * 0.020,
+                dy: Math.sin(a) * rad * 0.75 + (Math.random() - 0.5) * 0.016,
+                size: 7 + Math.random() * 6,
+                phase: Math.random() * 6.28,
+                rate: 6 + Math.random() * 1.5,
+            };
+        });
+        let clock = 0;
+
+function bird(b) {
+            const w = b.size;
+            // the whole flock sways gently around one spot in the open sky
+            const cx = W * 0.082 + Math.sin(clock * 0.16) * W * 0.022;
+            const cy = H * 0.25 + Math.sin(clock * 0.23) * H * 0.025;
+            const x = cx + b.dx * H + Math.sin(clock * 0.9 + b.phase) * 4;
+            const y = cy + b.dy * H + Math.sin(clock * 1.3 + b.phase) * 4;
+            // beat the wings for a while, then glide
+            const glide = Math.max(0, Math.sin(clock * 0.55 + b.phase * 2));
+            const lift = Math.sin(clock * b.rate + b.phase) * (1 - glide * 0.85) * 0.55 + glide * 0.18;
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.shadowColor = 'rgba(20,30,70,0.45)';
+            ctx.shadowBlur = 5;
+            ctx.fillStyle = '#ffffff';
+            for (const side of [-1, 1]) {
+                ctx.beginPath();
+                ctx.moveTo(0, -w * 0.07);
+                ctx.quadraticCurveTo(side * w * 0.45, -w * (0.22 + lift * 0.75), side * w * 1.15, -w * lift);
+                ctx.quadraticCurveTo(side * w * 0.52, -w * (0.02 + lift * 0.42), 0, w * 0.12);
+                ctx.fill();
+            }
+            ctx.beginPath();                                    // body
+            ctx.ellipse(0, w * 0.03, w * 0.11, w * 0.2, 0, 0, 6.2832);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function draw(dt) {
+            ctx.clearRect(0, 0, W, H);
+            clock += dt;
+            flock.forEach(bird);
+            next -= dt;
+            if (next <= 0 && jumps.length < 4) { pod(); next = 1.6 + Math.random() * 2.2; }
+
+            for (const r of rings) {
+                r.r += r.grow * dt;
+                r.life -= dt * 0.75;
+                if (r.life <= 0) continue;
+                ctx.strokeStyle = `rgba(255,214,190,${r.life * 0.55})`;
+                ctx.lineWidth = 1 + r.life * 1.5;
+                ctx.beginPath(); ctx.ellipse(r.x, r.y, r.r, r.r * 0.2, 0, 0, 6.2832); ctx.stroke();
+            }
+
+            jumps.sort((a, b) => a.wy - b.wy);
+            for (const d of jumps) {
+                d.s += dt * d.speed;
+                const nose = d.s + d.L / d.span;
+                if (!d.out && nose >= 0) { d.out = true; splash(d.x0, d.wy, d.L, 1); }
+                if (!d.back && nose >= 1) { d.back = true; splash(d.x0 + d.dir * d.span, d.wy, d.L, 1.15); }
+                // water streaming off the tail while in the air
+                if (d.s > 0.08 && d.s < 0.75 && Math.random() < 0.8) {
+                    const s = d.s - d.L / d.span;
+                    drops.push({ x: d.x0 + d.dir * d.span * s, y: d.wy - d.high * 4 * s * (1 - s), floor: d.wy,
+                                 vx: (Math.random() - 0.5) * d.L, vy: (Math.random() - 0.3) * d.L,
+                                 r: 0.6 + Math.random() * 1.4, life: 0.9 });
+                }
+                if (d.s > -0.3 && d.s < 1.3) dolphin(d);
+            }
+
+            for (const p of drops) {
+                p.vy += H * 0.55 * dt;
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt * 0.8;
+                if (p.y > p.floor && p.vy > 0) p.life = 0;
+                if (p.life <= 0) continue;
+                ctx.fillStyle = `rgba(255,232,214,${p.life * 0.85})`;
+                ctx.beginPath();
+                ctx.ellipse(p.x, p.y, p.r, p.r * 1.35, 0, 0, 6.2832);
+                ctx.fill();
+            }
+
+            jumps = jumps.filter((d) => d.s < 1.5);
+            drops = drops.filter((p) => p.life > 0);
+            rings = rings.filter((r) => r.life > 0);
+        }
+
+        // click on the sea to call a dolphin there
+        addEventListener('pointerdown', (e) => {
+            if (e.clientY > H * 0.73 && !e.target.closest('.bg-white, button')) {
+                jump(e.clientX, Math.max(0, Math.min(1, (e.clientY / H - 0.775) / 0.17)));
+            }
+        });
+        addEventListener('resize', resize);
+
+        let last = 0;
+        function loop(now) {
+            requestAnimationFrame(loop);
+            if (now - last < 30 || document.hidden) return;
+            const dt = Math.min((now - last) / 1000, 0.05);
+            last = now;
+            draw(dt);
+        }
+
+        resize();
+        /*dtest*/
+        requestAnimationFrame(loop);
+    })();
+    </script>
+    <div class="content-layer max-w-6xl mx-auto p-4 sm:p-6 space-y-5">
+
+        <header class="text-center space-y-1 pt-4">
+            <div class="inline-flex flex-col items-center justify-center gap-0.5 w-20 h-20 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 mb-2 shadow-lg shadow-blue-900/30 p-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7" viewBox="0 0 24 24" fill="none">
+                    <defs>
+                        <linearGradient id="lMarkGrad" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stop-color="#ffffff"/>
+                            <stop offset="100%" stop-color="#60a5fa"/>
+                        </linearGradient>
+                    </defs>
+                    <path d="M7 3v14a2 2 0 0 0 2 2h9" stroke="url(#lMarkGrad)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                    <path d="M12 5 L20 3 L18 10" stroke="url(#lMarkGrad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.85"/>
+                </svg>
+                <span class="text-white text-[10px] font-bold tracking-widest leading-none">LAVITHE</span>
+                <span class="text-blue-300 text-[7px] font-semibold tracking-[0.3em] leading-none">LABS</span>
+            </div>
+            <h1 class="text-2xl font-bold tracking-tight text-slate-900">Lavithe Labs TTS</h1>
+            <p class="text-sm text-slate-600">Local, streaming text-to-speech with voice cloning</p>
+        </header>
+
+        <div class="flex flex-col lg:flex-row gap-5">
+            <main class="flex-1 space-y-5 min-w-0">
+
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+                    <div class="flex items-center justify-between mb-2">
+                        <label for="text-input" class="text-sm font-semibold text-slate-700">Text</label>
+                        <span id="char-count" class="text-xs text-slate-400">0 characters</span>
+                    </div>
+                    <div class="relative">
+                        <textarea
+                            id="text-input"
+                            class="w-full border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+                            placeholder="Enter your text here..."
+                            rows="5"
+                        >DEFAULT_TEXT_PROMPT</textarea>
+                        <div id="text-ok-badge" class="hidden absolute bottom-2 right-2 w-5 h-5 rounded-full bg-green-500 text-white items-center justify-center shadow">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="20 6 9 17 4 12"></polyline>
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+                    <p class="text-sm font-semibold text-slate-700 mb-3">Voice</p>
+
+                    <div class="grid grid-cols-3 gap-1 bg-slate-100 rounded-xl p-1 text-sm font-medium">
+                        <button type="button" data-tab="preset" class="tab-btn active rounded-lg py-2 transition-colors inline-flex items-center justify-center gap-1.5">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                                <line x1="12" y1="19" x2="12" y2="23"></line>
+                            </svg>
+                            Preset
+                        </button>
+                        <button type="button" data-tab="upload" class="tab-btn rounded-lg py-2 transition-colors inline-flex items-center justify-center gap-1.5">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                            </svg>
+                            Clone from file
+                        </button>
+                        <button type="button" data-tab="url" class="tab-btn rounded-lg py-2 transition-colors inline-flex items-center justify-center gap-1.5">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                            </svg>
+                            Custom URL
+                        </button>
+                    </div>
+
+                    <div class="mt-4">
+                        <div id="panel-preset" class="tab-panel active space-y-2">
+                            <select id="voice-select" class="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <option value="">Server default voice</option>
+                                <optgroup label="English">
+                                    <option value="alba">alba</option>
+                                    <option value="anna">anna</option>
+                                    <option value="azelma">azelma</option>
+                                    <option value="bill_boerst">bill_boerst</option>
+                                    <option value="caro_davy">caro_davy</option>
+                                    <option value="charles">charles</option>
+                                    <option value="cosette">cosette</option>
+                                    <option value="eponine">eponine</option>
+                                    <option value="eve">eve</option>
+                                    <option value="fantine">fantine</option>
+                                    <option value="george">george</option>
+                                    <option value="jane">jane</option>
+                                    <option value="javert">javert</option>
+                                    <option value="jean">jean</option>
+                                    <option value="marius">marius</option>
+                                    <option value="mary">mary</option>
+                                    <option value="michael">michael</option>
+                                    <option value="paul">paul</option>
+                                    <option value="peter_yearsley">peter_yearsley</option>
+                                    <option value="stuart_bell">stuart_bell</option>
+                                    <option value="vera">vera</option>
+                                </optgroup>
+                                <optgroup label="French">
+                                    <option value="estelle">estelle</option>
+                                </optgroup>
+                                <optgroup label="Italian">
+                                    <option value="giovanni">giovanni</option>
+                                </optgroup>
+                                <optgroup label="Spanish">
+                                    <option value="lola">lola</option>
+                                </optgroup>
+                                <optgroup label="German">
+                                    <option value="juergen">juergen</option>
+                                </optgroup>
+                                <optgroup label="Portuguese">
+                                    <option value="rafael">rafael</option>
+                                </optgroup>
+                            </select>
+                            <p class="text-xs text-slate-400">
+                                More voices in the
+                                <a href="https://huggingface.co/kyutai/tts-voices" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline">voice repository</a>.
+                            </p>
+                        </div>
+
+                        <div id="panel-upload" class="tab-panel space-y-2">
+                            <label id="dropzone" for="voice-wav-input" class="dropzone flex flex-col items-center justify-center gap-1 border-2 border-dashed border-slate-200 rounded-xl py-6 px-4 text-center cursor-pointer transition-colors hover:border-blue-300">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                    <polyline points="17 8 12 3 7 8"></polyline>
+                                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                                </svg>
+                                <span id="dropzone-text" class="text-sm text-slate-500">Click to upload or drag an audio file</span>
+                                <span class="text-xs text-slate-400">WAV, MP3, FLAC, OGG, M4A</span>
+                            </label>
+                            <input type="file" id="voice-wav-input" class="hidden" accept=".wav,.mp3,.flac,.ogg,.m4a,audio/*" />
+                            <p class="text-xs text-slate-400">
+                                Successfully used uploads are saved to the
+                                <span class="font-medium text-slate-500">history panel</span> on the right, so you can reuse them without uploading again.
+                                For best results,
+                                <a href="https://podcast.adobe.com/en/enhance" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline">clean the sample</a>
+                                first.
+                            </p>
+                        </div>
+
+                        <div id="panel-url" class="tab-panel space-y-2">
+                            <input
+                                type="text"
+                                id="voice-url-input"
+                                class="w-full border border-slate-200 rounded-xl p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                placeholder="hf://kyutai/tts-voices/alba-mackenna/casual.wav"
+                            />
+                            <p class="text-xs text-slate-400">Supports http://, https://, or hf:// URLs.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-9 h-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4.5 h-4.5" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                <line x1="4" y1="10" x2="4" y2="14"></line>
+                                <line x1="8" y1="6" x2="8" y2="18"></line>
+                                <line x1="12" y1="9" x2="12" y2="15"></line>
+                                <line x1="16" y1="4" x2="16" y2="20"></line>
+                                <line x1="20" y1="8" x2="20" y2="16"></line>
+                            </svg>
+                        </div>
+                        <div>
+                            <p class="text-sm font-semibold text-slate-700">Playback speed</p>
+                            <p class="text-xs text-slate-400">Applies to the generated audio player</p>
+                        </div>
+                    </div>
+                    <select id="speed-select" class="border border-slate-200 rounded-xl p-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="0.5">0.5x</option>
+                        <option value="0.75">0.75x</option>
+                        <option value="1" selected>1x</option>
+                        <option value="1.25">1.25x</option>
+                        <option value="1.5">1.5x</option>
+                        <option value="2">2x</option>
+                    </select>
+                </div>
+
+                <button
+                    id="generate-btn"
+                    class="w-full px-4 py-3 rounded-xl text-white font-semibold bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-700 hover:to-blue-600 active:from-blue-800 active:to-blue-700 disabled:from-slate-300 disabled:to-slate-300 disabled:cursor-not-allowed transition-colors shadow-sm inline-flex items-center justify-center gap-2"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="6 3 20 12 6 21 6 3"></polygon>
+                    </svg>
+                    <span id="generate-text">Generate audio</span>
+                </button>
+
+                <div id="status" class="hidden bg-white p-3 rounded-xl border border-slate-100">
+                    <div class="flex items-center space-x-2">
+                        <div id="status-spinner" class="spinner w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full"></div>
+                        <span id="status-text" class="text-sm text-slate-600"></span>
+                    </div>
+                </div>
+
+                <div id="audio-section" class="hidden">
+                    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-100">
+                        <h3 class="text-sm font-semibold text-slate-700 mb-3">Generated audio</h3>
+                        <audio id="audio" controls class="w-full"></audio>
+                        <div class="mt-3">
+                            <a id="download-link" class="inline-flex items-center gap-1 text-blue-600 text-sm font-medium hover:underline">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                    <polyline points="7 10 12 15 17 10"></polyline>
+                                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                                </svg>
+                                Download
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            <aside class="lg:w-72 shrink-0">
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 lg:sticky lg:top-4">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-sm font-semibold text-slate-700">Cloned voice history</h3>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <polyline points="12 6 12 12 16 14"></polyline>
+                        </svg>
+                    </div>
+                    <p id="history-empty" class="text-xs text-slate-400">No cloned voices yet. Upload a file, generate once, and it'll be saved here for quick reuse.</p>
+                    <div id="history-list" class="space-y-2 max-h-[420px] overflow-y-auto"></div>
+                </div>
+            </aside>
+        </div>
+
+        <footer class="text-center text-xs text-slate-400 pb-6">
+            Lavithe Labs &middot; Pocket TTS running locally
+        </footer>
+    </div>
+
+    <script>
+        class StreamingWavPlayer {
+            constructor() {
+                this.audioContext = new (window.AudioContext || window.webkitAudioContext)(
+                    { latencyHint: "playback" }
+                );
+                this.sampleRate = 0;
+                this.numChannels = 0;
+                this.headerParsed = false;
+                this.headerBuffer = new Uint8Array(44);
+                this.headerBytesReceived = 0;
+                this.nextStartTime = 0;
+                this.isPlaying = false;
+                this.minBufferSize = 16384;
+                this.pcmData = new Uint8Array(0);
+                this.analyser = this.audioContext.createAnalyser();
+                this.analyser.fftSize = 256;
+                this.analyser.connect(this.audioContext.destination);
+            }
+
+            parseWavHeader(header) {
+                const view = new DataView(header.buffer);
+
+                const riff = String.fromCharCode.apply(null, Array.from(header.slice(0, 4)));
+                const wave = String.fromCharCode.apply(null, Array.from(header.slice(8, 12)));
+
+                if (riff !== 'RIFF' || wave !== 'WAVE') {
+                    throw new Error('Invalid WAV file');
+                }
+
+                this.numChannels = view.getUint16(22, true);
+                this.sampleRate = view.getUint32(24, true);
+                const bitsPerSample = view.getUint16(34, true);
+
+                console.log(`WAV Format: ${this.sampleRate}Hz, ${this.numChannels} channels, ${bitsPerSample} bits`);
+
+                this.headerParsed = true;
+            }
+
+            appendPcmData(newData) {
+                const newBuffer = new Uint8Array(this.pcmData.length + newData.length);
+                newBuffer.set(this.pcmData);
+                newBuffer.set(newData, this.pcmData.length);
+                this.pcmData = newBuffer;
+            }
+
+            async tryPlayBuffer() {
+                if (!this.headerParsed || this.pcmData.length < this.minBufferSize) {
+                    return;
+                }
+
+                const bytesPerSample = this.numChannels * 2;
+                const samplesToPlay = Math.floor(this.pcmData.length / bytesPerSample);
+                const bytesToPlay = samplesToPlay * bytesPerSample;
+
+                if (bytesToPlay === 0) return;
+
+                const dataToPlay = this.pcmData.slice(0, bytesToPlay);
+                this.pcmData = this.pcmData.slice(bytesToPlay);
+
+                const audioBuffer = this.audioContext.createBuffer(
+                    this.numChannels,
+                    samplesToPlay,
+                    this.sampleRate
+                );
+
+                const int16Data = new Int16Array(dataToPlay.buffer, dataToPlay.byteOffset, samplesToPlay * this.numChannels);
+
+                for (let channel = 0; channel < this.numChannels; channel++) {
+                    const channelData = audioBuffer.getChannelData(channel);
+                    for (let i = 0; i < samplesToPlay; i++) {
+                        channelData[i] = int16Data[i * this.numChannels + channel] / 32768;
+                    }
+                }
+
+                const source = this.audioContext.createBufferSource();
+                source.buffer = audioBuffer;
+                source.connect(this.analyser);
+                window.fxAnalyser = this.analyser;
+
+                const currentTime = this.audioContext.currentTime;
+                const startTime = Math.max(currentTime, this.nextStartTime);
+
+                source.start(startTime);
+
+                // Track first audio playback
+                if (!this.firstAudioPlayed && window.firstAudioCallback) {
+                    this.firstAudioPlayed = true;
+                    window.firstAudioCallback();
+                }
+
+                this.nextStartTime = startTime + audioBuffer.duration;
+                this.isPlaying = true;
+
+                if (this.pcmData.length >= this.minBufferSize) {
+                    setTimeout(() => this.tryPlayBuffer(), 10);
+                }
+            }
+
+            addChunk(chunk) {
+                if (!this.headerParsed) {
+                    const headerBytesNeeded = 44 - this.headerBytesReceived;
+                    const bytesToCopy = Math.min(headerBytesNeeded, chunk.length);
+
+                    this.headerBuffer.set(
+                        chunk.slice(0, bytesToCopy),
+                        this.headerBytesReceived
+                    );
+
+                    this.headerBytesReceived += bytesToCopy;
+
+                    if (this.headerBytesReceived >= 44) {
+                        this.parseWavHeader(this.headerBuffer);
+
+                        if (chunk.length > bytesToCopy) {
+                            this.appendPcmData(chunk.slice(bytesToCopy));
+                        }
+                    }
+                } else {
+                    this.appendPcmData(chunk);
+                }
+
+                this.tryPlayBuffer();
+            }
+
+            stop() {
+                this.audioContext.close();
+                this.isPlaying = false;
+            }
+        }
+
+        // ---------------- Voice history (IndexedDB) ----------------
+        const DB_NAME = 'lavithe_tts_voice_history';
+        const STORE_NAME = 'voices';
+
+        function openVoiceDB() {
+            return new Promise((resolve, reject) => {
+                const req = indexedDB.open(DB_NAME, 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains(STORE_NAME)) {
+                        db.createObjectStore(STORE_NAME, { keyPath: 'id', autoIncrement: true });
+                    }
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function addVoiceToHistory(name, blob) {
+            const db = await openVoiceDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_NAME, 'readwrite');
+                tx.objectStore(STORE_NAME).add({ name, blob, size: blob.size, createdAt: Date.now() });
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+        }
+
+        async function getVoiceHistory() {
+            const db = await openVoiceDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_NAME, 'readonly');
+                const req = tx.objectStore(STORE_NAME).getAll();
+                req.onsuccess = () => resolve(req.result.sort((a, b) => b.createdAt - a.createdAt));
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function deleteVoiceFromHistory(id) {
+            const db = await openVoiceDB();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction(STORE_NAME, 'readwrite');
+                tx.objectStore(STORE_NAME).delete(id);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+        }
+
+        function formatSize(bytes) {
+            if (bytes < 1024) return `${bytes} B`;
+            if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+            return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+        }
+
+        async function renderHistory() {
+            const voices = await getVoiceHistory();
+            historyList.innerHTML = '';
+            historyEmpty.classList.toggle('hidden', voices.length > 0);
+
+            voices.forEach((v) => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between gap-2 border border-slate-100 rounded-xl px-3 py-2 hover:border-blue-200 transition-colors';
+                row.innerHTML = `
+                    <div class="min-w-0">
+                        <p class="text-sm font-medium text-slate-700 truncate" title="${v.name}">${v.name}</p>
+                        <p class="text-xs text-slate-400">${formatSize(v.size)}</p>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button data-id="${v.id}" class="use-history-btn text-xs font-medium text-blue-600 hover:underline px-1">Use</button>
+                        <button data-id="${v.id}" class="del-history-btn text-slate-300 hover:text-red-500 px-1" title="Remove">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="3 6 5 6 21 6"></polyline>
+                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                                <path d="M10 11v6"></path><path d="M14 11v6"></path>
+                                <path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"></path>
+                            </svg>
+                        </button>
+                    </div>
+                `;
+                historyList.appendChild(row);
+            });
+
+            document.querySelectorAll('.use-history-btn').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const id = Number(btn.dataset.id);
+                    const voices = await getVoiceHistory();
+                    const v = voices.find((x) => x.id === id);
+                    if (!v) return;
+                    historyFileOverride = new File([v.blob], v.name, { type: v.blob.type || 'audio/wav' });
+                    document.querySelector('[data-tab="upload"]').click();
+                    dropzoneText.textContent = `${v.name} (from history)`;
+                    voiceWavInput.value = '';
+                });
+            });
+
+            document.querySelectorAll('.del-history-btn').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    await deleteVoiceFromHistory(Number(btn.dataset.id));
+                    renderHistory();
+                });
+            });
+        }
+
+        // Application state
+        let streamingPlayer = null;
+        let currentAudioBlob = null;
+        let activeTab = 'preset';
+        let historyFileOverride = null;
+        let playbackSpeed = 1;
+
+        // DOM elements
+        const textInput = document.getElementById('text-input');
+        const charCount = document.getElementById('char-count');
+        const generateBtn = document.getElementById('generate-btn');
+        const generateText = document.getElementById('generate-text');
+        const status = document.getElementById('status');
+        const statusText = document.getElementById('status-text');
+        const statusSpinner = document.getElementById('status-spinner');
+        const audioSection = document.getElementById('audio-section');
+        const audio = document.getElementById('audio');
+        const downloadLink = document.getElementById('download-link');
+        const voiceSelect = document.getElementById('voice-select');
+        const voiceUrlInput = document.getElementById('voice-url-input');
+        const voiceWavInput = document.getElementById('voice-wav-input');
+        const dropzone = document.getElementById('dropzone');
+        const dropzoneText = document.getElementById('dropzone-text');
+        const speedSelect = document.getElementById('speed-select');
+        const historyList = document.getElementById('history-list');
+        const historyEmpty = document.getElementById('history-empty');
+
+        // Character counter
+        const textOkBadge = document.getElementById('text-ok-badge');
+        function updateCharCount() {
+            const len = textInput.value.length;
+            charCount.textContent = `${len} characters`;
+            textOkBadge.classList.toggle('hidden', len === 0);
+            textOkBadge.classList.toggle('flex', len > 0);
+        }
+        textInput.addEventListener('input', updateCharCount);
+        updateCharCount();
+
+        // Playback speed
+        speedSelect.addEventListener('change', () => {
+            playbackSpeed = parseFloat(speedSelect.value);
+            audio.playbackRate = playbackSpeed;
+        });
+
+        // Tabs
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                activeTab = btn.dataset.tab;
+                document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+                document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+                btn.classList.add('active');
+                document.getElementById(`panel-${activeTab}`).classList.add('active');
+            });
+        });
+
+        // Drag & drop for the upload tab
+        voiceWavInput.addEventListener('change', () => {
+            historyFileOverride = null;
+            if (voiceWavInput.files[0]) {
+                dropzoneText.textContent = voiceWavInput.files[0].name;
+            } else {
+                dropzoneText.textContent = 'Click to upload or drag an audio file';
+            }
+        });
+        ['dragover', 'dragenter'].forEach((evt) =>
+            dropzone.addEventListener(evt, (e) => {
+                e.preventDefault();
+                dropzone.classList.add('dragover');
+            })
+        );
+        ['dragleave', 'drop'].forEach((evt) =>
+            dropzone.addEventListener(evt, (e) => {
+                e.preventDefault();
+                dropzone.classList.remove('dragover');
+            })
+        );
+        dropzone.addEventListener('drop', (e) => {
+            const file = e.dataTransfer.files[0];
+            if (file) {
+                historyFileOverride = null;
+                voiceWavInput.files = e.dataTransfer.files;
+                dropzoneText.textContent = file.name;
+            }
+        });
+
+        // Event listeners
+        generateBtn.addEventListener('click', generateAudio);
+
+        function showStatus(message, isLoading = false) {
+            statusText.textContent = message;
+            statusSpinner.style.display = isLoading ? 'block' : 'none';
+            status.classList.remove('hidden');
+        }
+
+        function hideStatus() {
+            status.classList.add('hidden');
+        }
+
+        async function generateAudio() {
+            const text = textInput.value.trim();
+
+            if (!text) {
+                showStatus('Please enter some text to generate speech.', false);
+                setTimeout(hideStatus, 3000);
+                return;
+            }
+
+            // Stop any currently playing audio
+            if (streamingPlayer) {
+                streamingPlayer.stop();
+                streamingPlayer = null;
+            }
+
+            // Track timing
+            const startTime = performance.now();
+            let firstAudioTime = null;
+
+            // Set callback for first audio
+            window.firstAudioCallback = () => {
+                if (!firstAudioTime) {
+                    firstAudioTime = performance.now();
+                    const timeToFirstAudio = ((firstAudioTime - startTime) / 1000).toFixed(2);
+                    showStatus(`First audio in ${timeToFirstAudio}s...`, true);
+                }
+            };
+
+            // Update UI
+            generateBtn.disabled = true;
+            generateText.textContent = 'Generating...';
+            showStatus('Generating speech...', true);
+            audioSection.classList.add('hidden');
+
+            // Resolve which file (if any) is being used to clone a voice this round,
+            // and whether it's a fresh upload that should be saved to history.
+            let uploadFile = null;
+            let isFreshUpload = false;
+            if (activeTab === 'upload') {
+                if (voiceWavInput.files[0]) {
+                    uploadFile = voiceWavInput.files[0];
+                    isFreshUpload = true;
+                } else if (historyFileOverride) {
+                    uploadFile = historyFileOverride;
+                }
+            }
+
+            try {
+                const formData = new FormData();
+                formData.append('text', text);
+
+                if (activeTab === 'upload' && uploadFile) {
+                    formData.append('voice_wav', uploadFile);
+                } else if (activeTab === 'url' && voiceUrlInput.value.trim()) {
+                    formData.append('voice_url', voiceUrlInput.value.trim());
+                } else if (activeTab === 'preset' && voiceSelect.value) {
+                    formData.append('voice_url', voiceSelect.value);
+                }
+
+                const ttsEndpoint = `${window.location.pathname.replace(/\/+$/, '')}/tts`;
+
+                const response = await fetch(ttsEndpoint, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Server error: ${response.status}`);
+                }
+
+                // Clone the response for both streaming and blob collection
+                const responseForPlayback = response.clone();
+                const responseForHistory = response.clone();
+
+                // Start streaming playback
+                const reader = responseForPlayback.body.getReader();
+                streamingPlayer = new StreamingWavPlayer();
+
+                const processStream = async () => {
+                    try {
+                        while (true) {
+                            const { done, value } = await reader.read();
+                            if (done) break;
+
+                            if (value) {
+                                streamingPlayer.addChunk(value);
+                            }
+                        }
+                    } catch (e) {
+                        console.error('Error processing stream:', e);
+                    }
+                };
+
+                // Start processing the stream
+                processStream();
+
+                // Also collect the full blob for download/audio element
+                const blob = await responseForHistory.blob();
+                const totalTime = ((performance.now() - startTime) / 1000).toFixed(2);
+                currentAudioBlob = blob;
+
+                // Update UI with audio
+                const audioUrl = URL.createObjectURL(blob);
+                audio.src = audioUrl;
+                audio.playbackRate = playbackSpeed;
+
+                // Wait for audio metadata to load to get duration
+                audio.addEventListener('loadedmetadata', () => {
+                    audio.playbackRate = playbackSpeed;
+                    const audioDuration = audio.duration;
+                    const speedRatio = (audioDuration / parseFloat(totalTime)).toFixed(1);
+
+                    const timeToFirst = firstAudioTime ? ((firstAudioTime - startTime) / 1000).toFixed(2) : 'N/A';
+
+                    showStatus(
+                        `✨ First audio: ${timeToFirst}s | Total: ${totalTime}s | ${speedRatio}x faster than real-time`,
+                        false
+                    );
+                });
+                downloadLink.href = audioUrl;
+                downloadLink.download = `tts-audio.wav`;
+
+                audioSection.classList.remove('hidden');
+
+                // Save a freshly-uploaded cloning voice to the history panel
+                if (isFreshUpload && uploadFile) {
+                    const existing = await getVoiceHistory();
+                    const dup = existing.find((v) => v.name === uploadFile.name && v.size === uploadFile.size);
+                    if (!dup) {
+                        await addVoiceToHistory(uploadFile.name, uploadFile);
+                        renderHistory();
+                    }
+                }
+
+            } catch (error) {
+                console.error('Error generating audio:', error);
+                showStatus(`Error: ${error.message}`, false);
+                setTimeout(hideStatus, 3000);
+            } finally {
+                // Re-enable button
+                generateBtn.disabled = false;
+                generateText.textContent = 'Generate Audio';
+            }
+        }
+
+        // Let the background follow the audio player too
+        let playerCtx = null, playerAnalyser = null;
+        audio.addEventListener('play', () => {
+            if (!playerCtx) {
+                playerCtx = new AudioContext();
+                playerAnalyser = playerCtx.createAnalyser();
+                playerAnalyser.fftSize = 256;
+                playerCtx.createMediaElementSource(audio).connect(playerAnalyser);
+                playerAnalyser.connect(playerCtx.destination);
+            }
+            playerCtx.resume();
+            window.fxAnalyser = playerAnalyser;
+        });
+
+        // Focus on text input when page loads
+        window.addEventListener('load', () => {
+            textInput.focus();
+            renderHistory();
+        });
+    </script>
+</body>
+</html>
