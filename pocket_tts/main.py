@@ -49,7 +49,7 @@ tts_model: TTSModel | None = None
 default_voice_state: ModelState | None = None
 
 web_app = FastAPI(
-    title="Kyutai Pocket TTS API", description="Text-to-Speech generation API", version="1.0.0"
+    title="Lavithe Labs TTS API", description="Text-to-Speech generation API", version="1.0.0"
 )
 web_app.add_middleware(
     CORSMiddleware,

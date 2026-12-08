@@ -11,7 +11,7 @@ MAX_TOKEN_PER_CHUNK = 50
 
 DEFAULT_TEXT_FOR_LANGUAGE = {
     "english": (
-        "Hello world. I am Kyutai's Pocket TTS. "
+        "Hello world. I am Lavithe Labs TTS. "
         "I'm fast enough to run on small CPUs. "
         "I hope you'll like me."
     ),
