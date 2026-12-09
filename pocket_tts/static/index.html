@@ -1189,33 +1189,10 @@ function bird(b) {
                 }
 
                 // Clone the response for both streaming and blob collection
-                const responseForPlayback = response.clone();
-                const responseForHistory = response.clone();
-
-                // Start streaming playback
-                const reader = responseForPlayback.body.getReader();
-                streamingPlayer = new StreamingWavPlayer();
-
-                const processStream = async () => {
-                    try {
-                        while (true) {
-                            const { done, value } = await reader.read();
-                            if (done) break;
-
-                            if (value) {
-                                streamingPlayer.addChunk(value);
-                            }
-                        }
-                    } catch (e) {
-                        console.error('Error processing stream:', e);
-                    }
-                };
-
-                // Start processing the stream
-                processStream();
-
-                // Also collect the full blob for download/audio element
-                const blob = await responseForHistory.blob();
+                // No live streaming playback: wait until the whole voice is generated,
+                // then show the player so it never plays a half-finished clip.
+                firstAudioTime = performance.now();
+                const blob = await response.blob();
                 const totalTime = ((performance.now() - startTime) / 1000).toFixed(2);
                 currentAudioBlob = blob;
 
